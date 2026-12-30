@@ -6,7 +6,9 @@
 
 ## 📥 تحميل التطبيق (APK)
 
-يمكنك تحميل أحدث نسخة جاهزة للتثبيت مباشرة من قسم **[Releases](../../releases/latest)** (`SadaCaption-v1.0.0.apk` — 17 MB، أندرويد 7.0+، معمارية `arm64-v8a`).
+- **تحميل مباشر (v1.0.0 — 17 MB):** [SadaCaption-v1.0.0.apk](https://github.com/mansourcod-rgb/SadaCaption/raw/main/releases/SadaCaption-v1.0.0.apk)
+- **صفحة الإصدار:** [Releases v1.0.0](https://github.com/mansourcod-rgb/SadaCaption/releases/tag/v1.0.0)
+- **المتطلبات:** أندرويد 7.0+ (`arm64-v8a`)
 
 ---
 
