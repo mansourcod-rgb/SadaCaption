@@ -21,6 +21,8 @@ class SettingsStore(context: Context) {
             groqModel = prefs.getString("groq_model", "whisper-large-v3-turbo") ?: "whisper-large-v3-turbo",
             localModelId = prefs.getString("local_model_id", WhisperModelSpec.BASE.id) ?: WhisperModelSpec.BASE.id,
             languageCode = prefs.getString("language_code", LanguageOption.AUTO.code) ?: LanguageOption.AUTO.code,
+            translationTargetCode = prefs.getString("translation_target_code", TranslationTarget.NONE.code)
+                ?: TranslationTarget.NONE.code,
             maxWordsPerCaption = prefs.getInt("max_words", 4).coerceIn(2, 10)
         )
     }
@@ -34,6 +36,7 @@ class SettingsStore(context: Context) {
             .putString("groq_model", next.groqModel)
             .putString("local_model_id", next.localModelId)
             .putString("language_code", next.languageCode)
+            .putString("translation_target_code", next.translationTargetCode)
             .putInt("max_words", next.maxWordsPerCaption)
             .apply()
     }

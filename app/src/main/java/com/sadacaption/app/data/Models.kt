@@ -73,11 +73,27 @@ enum class WhisperModelSpec(
 enum class LanguageOption(val code: String, val labelAr: String) {
     AUTO("auto", "تلقائي"),
     AR("ar", "العربية"),
-    FR("fr", "الفرنسية"),
+    JA("ja", "اليابانية"),
     EN("en", "الإنجليزية"),
+    FR("fr", "الفرنسية"),
+    KO("ko", "الكورية"),
+    ZH("zh", "الصينية"),
     ES("es", "الإسبانية"),
     TR("tr", "التركية"),
     DE("de", "الألمانية")
+}
+
+enum class TranslationTarget(val code: String, val labelAr: String, val promptLangName: String) {
+    NONE("none", "بدون ترجمة", ""),
+    AR("ar", "العربية", "Arabic (natural, clear Modern Standard Arabic suitable for short video subtitles)"),
+    EN("en", "الإنجليزية", "English"),
+    FR("fr", "الفرنسية", "French"),
+    ES("es", "الإسبانية", "Spanish");
+
+    companion object {
+        fun fromCode(code: String): TranslationTarget =
+            entries.find { it.code == code } ?: NONE
+    }
 }
 
 enum class CaptionStylePreset(val id: String, val titleAr: String) {
@@ -186,6 +202,7 @@ data class AppSettings(
     val groqModel: String = "whisper-large-v3-turbo",
     val localModelId: String = WhisperModelSpec.BASE.id,
     val languageCode: String = LanguageOption.AUTO.code,
+    val translationTargetCode: String = TranslationTarget.NONE.code,
     val maxWordsPerCaption: Int = 4
 )
 

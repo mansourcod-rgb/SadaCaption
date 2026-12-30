@@ -26,8 +26,10 @@ class CaptionCanvasRenderer(context: Context) {
         ResourcesCompat.getFont(context, R.font.tajawal_extrabold) ?: Typeface.DEFAULT_BOLD
 
     private val arabicRegex = Regex("[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF]")
+    private val cjkRegex = Regex("[\\u3040-\\u30FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF]")
 
     fun containsArabic(text: String): Boolean = arabicRegex.containsMatchIn(text)
+    fun containsCjk(text: String): Boolean = cjkRegex.containsMatchIn(text)
 
     fun activeWordIndex(segment: CaptionSegment, positionMs: Long): Int {
         if (segment.words.isEmpty()) return -1
@@ -51,9 +53,10 @@ class CaptionCanvasRenderer(context: Context) {
         val canvas = Canvas(bitmap)
         val scale = (minOf(safeW, safeH) / 720f).coerceIn(0.6f, 3.0f)
         val fontPx = (style.fontSizeSp * 1.95f * scale).coerceIn(24f, safeH * 0.14f)
+        val selectedTypeface = if (containsCjk(segment.text)) Typeface.DEFAULT_BOLD else this.typeface
 
         val fillPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.typeface = this@CaptionCanvasRenderer.typeface
+            this.typeface = selectedTypeface
             textSize = fontPx
             setStyle(Paint.Style.FILL)
             textAlign = Paint.Align.LEFT
@@ -64,7 +67,7 @@ class CaptionCanvasRenderer(context: Context) {
         }
 
         val strokePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.typeface = this@CaptionCanvasRenderer.typeface
+            this.typeface = selectedTypeface
             textSize = fontPx
             setStyle(Paint.Style.STROKE)
             strokeJoin = Paint.Join.ROUND
@@ -77,19 +80,49 @@ class CaptionCanvasRenderer(context: Context) {
         val words: List<CaptionWord> = if (segment.words.isNotEmpty()) {
             segment.words
         } else {
-            segment.text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-                .map { CaptionWord(it, segment.startMs, segment.endMs) }
+            val trimmed = segment.text.trim()
+            if (containsCjk(trimmed) && !trimmed.contains(' ')) {
+                listOf(CaptionWord(trimmed, segment.startMs, segment.endMs))
+            } else {
+                trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
+                    .map { CaptionWord(it, segment.startMs, segment.endMs) }
+            }
         }
         if (words.isEmpty()) return bitmap
 
         val isRtl = containsArabic(segment.text)
+        val isCjk = containsCjk(segment.text)
         val maxLineWidth = safeW * 0.86f
-        val spaceWidth = fillPaint.measureText(" ") * 1.15f
+        val spaceWidth = if (isCjk && words.size > 1 && words.none { it.word.contains(' ') }) {
+            fillPaint.measureText(" ") * 0.35f
+        } else {
+            fillPaint.measureText(" ") * 1.15f
+        }
 
         data class IndexedWord(val index: Int, val text: String, val width: Float)
-        val measured = words.mapIndexed { idx, w ->
-            IndexedWord(idx, w.word.trim(), fillPaint.measureText(w.word.trim()))
-        }.filter { it.text.isNotEmpty() }
+        val measured = words.flatMapIndexed { idx, w ->
+            val raw = w.word.trim()
+            if (raw.isEmpty()) emptyList()
+            else if (isCjk && fillPaint.measureText(raw) > maxLineWidth) {
+                val chunks = mutableListOf<IndexedWord>()
+                var buf = StringBuilder()
+                raw.forEach { ch ->
+                    val next = buf.toString() + ch
+                    if (buf.isNotEmpty() && fillPaint.measureText(next) > maxLineWidth) {
+                        chunks.add(IndexedWord(idx, buf.toString(), fillPaint.measureText(buf.toString())))
+                        buf = StringBuilder().append(ch)
+                    } else {
+                        buf.append(ch)
+                    }
+                }
+                if (buf.isNotEmpty()) {
+                    chunks.add(IndexedWord(idx, buf.toString(), fillPaint.measureText(buf.toString())))
+                }
+                chunks
+            } else {
+                listOf(IndexedWord(idx, raw, fillPaint.measureText(raw)))
+            }
+        }
 
         // Wrap words into lines
         val lines = mutableListOf<MutableList<IndexedWord>>()

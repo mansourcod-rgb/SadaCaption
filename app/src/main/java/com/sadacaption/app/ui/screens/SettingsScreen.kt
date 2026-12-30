@@ -176,7 +176,7 @@ fun SettingsScreen(
                         Text("إعداد Groq المجاني (الأسرع)", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                     }
                     Text(
-                        text = "خطة مجانية بدون بطاقة بنكية: حتى 8 ساعات صوت يومياً بسرعة مذهلة ودقة عالية للعربية مع توقيت كل كلمة.",
+                        text = "خطة مجانية بدون بطاقة بنكية • تفريغ سريع للعربية واليابانية وأكثر من 99 لغة مع ترجمة الكابشن إلى العربية أو الإنجليزية.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
@@ -414,6 +414,25 @@ fun SettingsScreen(
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = AccentIndigo,
                                     selectedLabelColor = Color.White
+                                )
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+                    Text("الترجمة التلقائية الافتراضية", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        com.sadacaption.app.data.TranslationTarget.entries.forEach { target ->
+                            FilterChip(
+                                selected = settings.translationTargetCode == target.code,
+                                onClick = { viewModel.updateSettings { it.copy(translationTargetCode = target.code) } },
+                                label = { Text(target.labelAr) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = AccentCyan.copy(alpha = 0.25f),
+                                    selectedLabelColor = AccentCyan
                                 )
                             )
                         }

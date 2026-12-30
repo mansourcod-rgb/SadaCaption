@@ -34,6 +34,7 @@ enum class WorkPhase {
     IDLE,
     EXTRACTING,
     TRANSCRIBING,
+    TRANSLATING,
     EXPORTING
 }
 
@@ -104,6 +105,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_studio.value.phase != WorkPhase.IDLE) return
 
         val currentSettings = settings.value
+        val target = com.sadacaption.app.data.TranslationTarget.fromCode(currentSettings.translationTargetCode)
         activeJob = viewModelScope.launch {
             var tempAudio: File? = null
             try {
@@ -117,7 +119,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
 
-                val result = when (currentSettings.engineMode) {
+                val startAllMs = System.currentTimeMillis()
+                val rawResult = when (currentSettings.engineMode) {
                     AiEngineMode.GROQ_CLOUD -> {
                         if (currentSettings.groqApiKey.isBlank()) {
                             throw IllegalArgumentException(
@@ -131,20 +134,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ) { p ->
                             _studio.update { it.copy(progress = 0.05f + p * 0.25f) }
                         }
-                        _studio.update {
-                            it.copy(
-                                phase = WorkPhase.TRANSCRIBING,
-                                progress = 0.45f,
-                                statusMessage = "الذكاء الاصطناعي يحوّل الكلام إلى كابشن..."
+                        if (target == com.sadacaption.app.data.TranslationTarget.EN &&
+                            currentSettings.languageCode != "en"
+                        ) {
+                            _studio.update {
+                                it.copy(
+                                    phase = WorkPhase.TRANSLATING,
+                                    progress = 0.50f,
+                                    statusMessage = "جاري التفريغ والترجمة المباشرة إلى الإنجليزية..."
+                                )
+                            }
+                            GroqWhisperEngine.translateAudioToEnglish(
+                                audioFile = tempAudio,
+                                apiKey = currentSettings.groqApiKey,
+                                maxWordsPerCaption = currentSettings.maxWordsPerCaption
+                            )
+                        } else {
+                            _studio.update {
+                                it.copy(
+                                    phase = WorkPhase.TRANSCRIBING,
+                                    progress = 0.45f,
+                                    statusMessage = "الذكاء الاصطناعي يحوّل الكلام إلى كابشن..."
+                                )
+                            }
+                            GroqWhisperEngine.transcribe(
+                                audioFile = tempAudio,
+                                apiKey = currentSettings.groqApiKey,
+                                model = currentSettings.groqModel,
+                                languageCode = currentSettings.languageCode,
+                                maxWordsPerCaption = currentSettings.maxWordsPerCaption
                             )
                         }
-                        GroqWhisperEngine.transcribe(
-                            audioFile = tempAudio,
-                            apiKey = currentSettings.groqApiKey,
-                            model = currentSettings.groqModel,
-                            languageCode = currentSettings.languageCode,
-                            maxWordsPerCaption = currentSettings.maxWordsPerCaption
-                        )
                     }
 
                     AiEngineMode.LOCAL_WHISPER -> {
@@ -159,11 +179,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         AudioExtractor.extractPcm16kWav(context, uri, wavFile) { p ->
                             _studio.update { it.copy(progress = 0.05f + p * 0.30f) }
                         }
+                        val localToEnglish = target == com.sadacaption.app.data.TranslationTarget.EN &&
+                            currentSettings.languageCode != "en"
                         _studio.update {
                             it.copy(
-                                phase = WorkPhase.TRANSCRIBING,
+                                phase = if (localToEnglish) WorkPhase.TRANSLATING else WorkPhase.TRANSCRIBING,
                                 progress = 0.45f,
-                                statusMessage = "يعمل Whisper داخل الهاتف بدون إنترنت..."
+                                statusMessage = if (localToEnglish) {
+                                    "يفرّغ ويترجم محلياً إلى الإنجليزية بدون إنترنت..."
+                                } else {
+                                    "يعمل Whisper داخل الهاتف بدون إنترنت..."
+                                }
                             )
                         }
                         localEngine.transcribe(
@@ -171,24 +197,70 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             modelFile = modelManager.modelFile(spec),
                             modelSpec = spec,
                             languageCode = currentSettings.languageCode,
-                            maxWordsPerCaption = currentSettings.maxWordsPerCaption
+                            maxWordsPerCaption = currentSettings.maxWordsPerCaption,
+                            translateToEnglish = localToEnglish
                         )
                     }
                 }
 
+                var finalSegments = rawResult.segments
+                var translated = false
+
+                val needsLlmTranslation = finalSegments.isNotEmpty() &&
+                    target != com.sadacaption.app.data.TranslationTarget.NONE &&
+                    target != com.sadacaption.app.data.TranslationTarget.EN &&
+                    target.code != currentSettings.languageCode
+
+                if (needsLlmTranslation) {
+                    if (currentSettings.groqApiKey.isBlank()) {
+                        _studio.update {
+                            it.copy(
+                                phase = WorkPhase.IDLE,
+                                progress = 1f,
+                                segments = finalSegments,
+                                lastProcessingTimeMs = System.currentTimeMillis() - startAllMs,
+                                lastDetectedLanguage = rawResult.detectedLanguage,
+                                statusMessage = "",
+                                snackMessage = "تم التفريغ بنجاح • للترجمة إلى ${target.labelAr} أضف مفتاح Groq المجاني في الإعدادات"
+                            )
+                        }
+                        return@launch
+                    }
+                    _studio.update {
+                        it.copy(
+                            phase = WorkPhase.TRANSLATING,
+                            progress = 0.70f,
+                            statusMessage = "جاري ترجمة الكابشن إلى ${target.labelAr}..."
+                        )
+                    }
+                    finalSegments = GroqWhisperEngine.translateSegments(
+                        segments = finalSegments,
+                        target = target,
+                        apiKey = currentSettings.groqApiKey
+                    ) { p ->
+                        _studio.update { it.copy(progress = 0.70f + p * 0.28f) }
+                    }
+                    translated = true
+                }
+
+                val elapsedMs = System.currentTimeMillis() - startAllMs
                 _studio.update {
                     it.copy(
                         phase = WorkPhase.IDLE,
                         progress = 1f,
-                        segments = result.segments,
-                        lastProcessingTimeMs = result.processingTimeMs,
-                        lastDetectedLanguage = result.detectedLanguage,
+                        segments = finalSegments,
+                        lastProcessingTimeMs = elapsedMs,
+                        lastDetectedLanguage = rawResult.detectedLanguage,
                         statusMessage = "",
-                        snackMessage = if (result.segments.isEmpty()) {
+                        snackMessage = if (finalSegments.isEmpty()) {
                             "لم يتم اكتشاف كلام واضح في الفيديو"
                         } else {
-                            val secs = String.format("%.1f", result.processingTimeMs / 1000f)
-                            "تم توليد ${result.segments.size} سطر كابشن في $secs ثانية ✓"
+                            val secs = String.format("%.1f", elapsedMs / 1000f)
+                            if (translated || (target == com.sadacaption.app.data.TranslationTarget.EN && currentSettings.languageCode != "en")) {
+                                "تم توليد وترجمة ${finalSegments.size} سطر إلى ${target.labelAr} في $secs ثانية ✓"
+                            } else {
+                                "تم توليد ${finalSegments.size} سطر كابشن في $secs ثانية ✓"
+                            }
                         }
                     )
                 }
@@ -207,6 +279,66 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } finally {
                 tempAudio?.delete()
+            }
+        }
+    }
+
+    fun translateExistingCaptions(target: com.sadacaption.app.data.TranslationTarget) {
+        if (target == com.sadacaption.app.data.TranslationTarget.NONE) return
+        val currentSegments = _studio.value.segments
+        if (currentSegments.isEmpty() || _studio.value.phase != WorkPhase.IDLE) return
+
+        val apiKey = settings.value.groqApiKey
+        if (apiKey.isBlank()) {
+            _studio.update {
+                it.copy(
+                    errorMessage = "لترجمة الكابشن إلى ${target.labelAr}، أضف مفتاح Groq المجاني من الإعدادات."
+                )
+            }
+            return
+        }
+
+        activeJob = viewModelScope.launch {
+            try {
+                val startMs = System.currentTimeMillis()
+                _studio.update {
+                    it.copy(
+                        phase = WorkPhase.TRANSLATING,
+                        progress = 0.1f,
+                        errorMessage = null,
+                        statusMessage = "جاري ترجمة الكابشن إلى ${target.labelAr}..."
+                    )
+                }
+                val translated = GroqWhisperEngine.translateSegments(
+                    segments = currentSegments,
+                    target = target,
+                    apiKey = apiKey
+                ) { p ->
+                    _studio.update { it.copy(progress = p.coerceIn(0.05f, 0.99f)) }
+                }
+                val secs = String.format("%.1f", (System.currentTimeMillis() - startMs) / 1000f)
+                _studio.update {
+                    it.copy(
+                        phase = WorkPhase.IDLE,
+                        progress = 1f,
+                        segments = translated,
+                        statusMessage = "",
+                        snackMessage = "تمت ترجمة ${translated.size} سطر إلى ${target.labelAr} في $secs ثانية ✓"
+                    )
+                }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) {
+                    _studio.update { it.copy(phase = WorkPhase.IDLE, progress = 0f, statusMessage = "") }
+                } else {
+                    _studio.update {
+                        it.copy(
+                            phase = WorkPhase.IDLE,
+                            progress = 0f,
+                            statusMessage = "",
+                            errorMessage = t.message ?: "فشلت الترجمة"
+                        )
+                    }
+                }
             }
         }
     }

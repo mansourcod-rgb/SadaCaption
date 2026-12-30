@@ -27,7 +27,8 @@ class LocalWhisperEngine(private val context: Context) {
         modelFile: File,
         modelSpec: WhisperModelSpec,
         languageCode: String = "auto",
-        maxWordsPerCaption: Int = 4
+        maxWordsPerCaption: Int = 4,
+        translateToEnglish: Boolean = false
     ): TranscriptionResult = withContext(Dispatchers.IO) {
         if (!isDeviceSupported()) {
             throw UnsupportedOperationException(
@@ -46,7 +47,7 @@ class LocalWhisperEngine(private val context: Context) {
 
             val config = WhisperConfig(
                 language = lang,
-                translate = false,
+                translate = translateToEnglish,
                 threads = optimalThreads,
                 maxSegmentLength = (maxWordsPerCaption * 9).coerceIn(18, 60),
                 printTimestamps = true

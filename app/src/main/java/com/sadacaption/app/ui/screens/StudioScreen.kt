@@ -96,6 +96,8 @@ import com.sadacaption.app.data.CaptionSegment
 import com.sadacaption.app.data.CaptionStylePreset
 import com.sadacaption.app.data.LanguageOption
 import com.sadacaption.app.data.TimeFormatters
+import com.sadacaption.app.data.TranslationTarget
+import androidx.compose.material.icons.rounded.Translate
 import com.sadacaption.app.ui.MainViewModel
 import com.sadacaption.app.ui.StudioState
 import com.sadacaption.app.ui.WorkPhase
@@ -313,7 +315,7 @@ fun StudioScreen(
                             color = TextPrimary
                         )
                         Spacer(Modifier.height(10.dp))
-                        if (studio.phase == WorkPhase.EXPORTING || studio.phase == WorkPhase.EXTRACTING) {
+                        if (studio.phase == WorkPhase.EXPORTING || studio.phase == WorkPhase.EXTRACTING || studio.phase == WorkPhase.TRANSLATING) {
                             LinearProgressIndicator(
                                 progress = { studio.progress.coerceIn(0f, 1f) },
                                 modifier = Modifier
@@ -442,6 +444,8 @@ fun StudioScreen(
                         }
                     },
                     onSelectLanguage = { code -> viewModel.updateSettings { it.copy(languageCode = code) } },
+                    onSelectTranslationTarget = { code -> viewModel.updateSettings { it.copy(translationTargetCode = code) } },
+                    onTranslateExisting = { target -> viewModel.translateExistingCaptions(target) },
                     onRegroupWords = { count -> viewModel.regroupCaptions(count) },
                     onSeekTo = { ms ->
                         exoPlayer.seekTo(ms)
@@ -548,6 +552,8 @@ private fun CaptionsTabContent(
     activeSegmentId: String?,
     onGenerate: () -> Unit,
     onSelectLanguage: (String) -> Unit,
+    onSelectTranslationTarget: (String) -> Unit,
+    onTranslateExisting: (TranslationTarget) -> Unit,
     onRegroupWords: (Int) -> Unit,
     onSeekTo: (Long) -> Unit,
     onEditSegment: (CaptionSegment) -> Unit,
@@ -561,7 +567,7 @@ private fun CaptionsTabContent(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
                 text = "لغة الكلام في الفيديو",
@@ -583,6 +589,45 @@ private fun CaptionsTabContent(
                         )
                     )
                 }
+            }
+
+            Text(
+                text = "ترجمة الكابشن إلى (اختياري)",
+                style = MaterialTheme.typography.labelLarge,
+                color = TextPrimary
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TranslationTarget.entries.forEach { target ->
+                    FilterChip(
+                        selected = settings.translationTargetCode == target.code,
+                        onClick = { onSelectTranslationTarget(target.code) },
+                        label = { Text(target.labelAr) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AccentCyan.copy(alpha = 0.25f),
+                            selectedLabelColor = AccentCyan
+                        )
+                    )
+                }
+            }
+
+            val selectedTarget = TranslationTarget.fromCode(settings.translationTargetCode)
+            if (selectedTarget != TranslationTarget.NONE && selectedTarget != TranslationTarget.EN) {
+                Text(
+                    text = "تتم الترجمة إلى ${selectedTarget.labelAr} مجاناً عبر مفتاح Groq مع الحفاظ على التوقيت الدقيق.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 11.sp,
+                    color = AccentCyan
+                )
+            } else if (selectedTarget == TranslationTarget.EN) {
+                Text(
+                    text = "يدعم الترجمة المباشرة إلى الإنجليزية عبر Groq أو محلياً بدون إنترنت (Whisper.cpp).",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 11.sp,
+                    color = AccentGreen
+                )
             }
 
             Text(
@@ -615,7 +660,11 @@ private fun CaptionsTabContent(
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "توليد الكابشن تلقائياً",
+                    text = if (selectedTarget != TranslationTarget.NONE) {
+                        "توليد وترجمة إلى ${selectedTarget.labelAr}"
+                    } else {
+                        "توليد الكابشن تلقائياً"
+                    },
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -667,6 +716,50 @@ private fun CaptionsTabContent(
                             Icon(Icons.Rounded.Add, contentDescription = null, tint = AccentGreen, modifier = Modifier.size(14.dp))
                             Text("إضافة", style = MaterialTheme.typography.labelSmall, color = AccentGreen)
                         }
+                    }
+                }
+            }
+
+            // One-tap translate bar for existing captions
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Translate,
+                    contentDescription = null,
+                    tint = AccentCyan,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "ترجمة فورية:",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+                listOf(
+                    TranslationTarget.AR,
+                    TranslationTarget.EN,
+                    TranslationTarget.FR,
+                    TranslationTarget.ES
+                ).forEach { target ->
+                    Surface(
+                        modifier = Modifier.clickable(enabled = studio.phase == WorkPhase.IDLE) {
+                            onTranslateExisting(target)
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        color = SurfaceElevated,
+                        border = BorderStroke(1.dp, AccentCyan.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = target.labelAr,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AccentCyan
+                        )
                     }
                 }
             }
