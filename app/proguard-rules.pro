@@ -1,0 +1,3 @@
+-keep class dev.ffmpegkit.whisper.** { *; }
+-keepattributes *Annotation*
+-keepclassmembers class kotlinx.serialization.** { *; }
